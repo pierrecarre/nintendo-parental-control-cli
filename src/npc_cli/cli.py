@@ -13,6 +13,12 @@ from pynintendoparental.exceptions import DeviceError, NoDevicesFoundException
 
 from . import __version__
 from .config import ConfigError, config_path, load_session_token, save_session_token
+from .formatting import (
+    InputError,
+    format_devices,
+    format_time,
+    parse_daily_limit,
+)
 from .nintendo import (
     NintendoError,
     complete_login,
@@ -44,51 +50,8 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_parser("code", help="Show the current parental control PIN")
     commands.add_parser("set-limit", help="Set the daily playtime limit")
     commands.add_parser("cancel-extra", help="Cancel today's extra playtime")
+    commands.add_parser("tui", help="Open the full-screen dashboard")
     return parser
-
-
-def format_time(value: int | float | None) -> str:
-    if value is None:
-        return "unknown"
-    minutes = int(value)
-    if minutes < 0:
-        return "unlimited"
-    return f"{minutes} min"
-
-
-def format_devices(devices: Sequence[Device]) -> str:
-    headers = ("#", "Name", "Device ID", "Limit", "Today", "Extra", "Remaining")
-    if not devices:
-        return "No devices found."
-
-    rows: list[tuple[str, ...]] = []
-    for number, device in enumerate(devices, start=1):
-        rows.append(
-            (
-                str(number),
-                str(device.name),
-                str(device.device_id),
-                format_time(device.limit_time),
-                format_time(device.today_playing_time),
-                format_time(device.extra_playing_time),
-                format_time(device.today_time_remaining),
-            )
-        )
-
-    widths = [
-        max([len(header), *(len(row[index]) for row in rows)])
-        for index, header in enumerate(headers)
-    ]
-    header_line = "  ".join(
-        header.ljust(width)
-        for header, width in zip(headers, widths, strict=True)
-    )
-    separator = "  ".join("-" * width for width in widths)
-    row_lines = [
-        "  ".join(value.ljust(width) for value, width in zip(row, widths, strict=True))
-        for row in rows
-    ]
-    return "\n".join([header_line, separator, *row_lines])
 
 
 def select_device(devices: Sequence[Device]) -> Device:
@@ -106,16 +69,6 @@ def select_device(devices: Sequence[Device]) -> Device:
 def confirm(message: str) -> bool:
     answer = input(f"{message} [y/N]: ").strip().lower()
     return answer in {"y", "yes"}
-
-
-def parse_daily_limit(raw: str) -> int:
-    try:
-        minutes = int(raw.strip())
-    except ValueError as exc:
-        raise CliError("Daily limit must be a whole number of minutes.") from exc
-    if not -1 <= minutes <= 360:
-        raise CliError("Daily limit must be between 0 and 360 minutes, or -1 to remove it.")
-    return minutes
 
 
 async def run_login() -> int:
@@ -244,11 +197,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             return asyncio.run(run_set_limit())
         if args.command == "cancel-extra":
             return asyncio.run(run_cancel_extra())
+        if args.command == "tui":
+            from .tui import run_tui
+
+            return run_tui()
     except KeyboardInterrupt:
         print("\nCancelled.", file=sys.stderr)
         return 130
     except (
         ConfigError,
+        InputError,
         NintendoError,
         CliError,
         DeviceError,

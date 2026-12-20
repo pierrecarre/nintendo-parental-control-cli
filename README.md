@@ -1,6 +1,6 @@
 # Nintendo Parental Control CLI
 
-A small CLI built on [pynintendoparental](https://github.com/pantherale0/pynintendoparental) that lists configured Nintendo Switch consoles, shows the parental PIN, extends today's playtime, and changes daily play limits.
+A small CLI and full-screen TUI built on [pynintendoparental](https://github.com/pantherale0/pynintendoparental) that lists configured Nintendo Switch consoles, shows the parental PIN, extends today's playtime, and changes daily play limits.
 
 ## Install
 
@@ -58,6 +58,23 @@ npc set-limit
 ```
 
 Select a numbered device, enter a limit in minutes, and confirm. Valid values are `0`–`360`; enter `-1` to remove the limit. This calls `update_max_daily_playtime()`, so the change applies every day until changed again.
+
+## Full-screen dashboard
+
+```sh
+npc tui
+```
+
+The dashboard lists all devices and refreshes automatically every 60 seconds. Select a device row, then use these keys:
+
+- `e`: add 30 minutes to today's playtime
+- `x`: cancel today's extra playtime
+- `l`: set the daily play limit (`0`–`360`, or `-1` to remove it)
+- `p`: show the parental PIN
+- `r`: refresh now
+- `q`: quit
+
+Confirmations and input use modal dialogs; actions are serialized with refreshes through a shared lock.
 
 ## Development
 
