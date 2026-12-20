@@ -17,11 +17,17 @@ class FakeDevice:
         self.extra_playing_time = None
         self.today_time_remaining = 60
         self.added: list[int] = []
+        self.limits: list[int] = []
+        self.parental_control_settings = {"unlockCode": "1234"}
 
     async def add_extra_time(self, minutes: int) -> None:
         self.added.append(minutes)
         self.extra_playing_time = minutes
         self.today_time_remaining += minutes
+
+    async def update_max_daily_playtime(self, minutes: int) -> None:
+        self.limits.append(minutes)
+        self.limit_time = -1 if minutes == -1 else minutes
 
 
 class FakeAuth:
@@ -127,6 +133,95 @@ def test_extend_rejects_invalid_selection(
 
     assert devices[0].added == []
     assert "between 1 and 2" in capsys.readouterr().err
+
+
+def test_code_prints_parental_pin(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    fake_fetch: None,
+) -> None:
+    set_inputs(monkeypatch, ["1"])
+
+    assert cli.main(["code"]) == 0
+
+    assert "Parental code for Living Room (device-1): 1234" in capsys.readouterr().out
+
+
+def test_code_reports_missing_pin(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    fake_fetch: None,
+    devices: list[FakeDevice],
+) -> None:
+    devices[0].parental_control_settings.pop("unlockCode")
+    set_inputs(monkeypatch, ["1"])
+
+    assert cli.main(["code"]) == 1
+
+    assert "No parental code found" in capsys.readouterr().err
+
+
+def test_set_limit_updates_daily_limit(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    fake_fetch: None,
+    devices: list[FakeDevice],
+) -> None:
+    set_inputs(monkeypatch, ["2", "90", "y"])
+
+    assert cli.main(["set-limit"]) == 0
+
+    assert devices[1].limits == [90]
+    assert devices[0].limits == []
+    output = capsys.readouterr().out
+    assert "Daily limit set to 90 minutes for Bedroom." in output
+    assert "Daily limit: 120 min -> 90 min" in output
+
+
+def test_set_limit_removes_daily_limit(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    fake_fetch: None,
+    devices: list[FakeDevice],
+) -> None:
+    set_inputs(monkeypatch, ["1", "-1", "y"])
+
+    assert cli.main(["set-limit"]) == 0
+
+    assert devices[0].limits == [-1]
+    output = capsys.readouterr().out
+    assert "Daily limit removed for Living Room." in output
+    assert "Daily limit: 120 min -> unlimited" in output
+
+
+def test_set_limit_decline_does_not_mutate(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    fake_fetch: None,
+    devices: list[FakeDevice],
+) -> None:
+    set_inputs(monkeypatch, ["1", "45", "n"])
+
+    assert cli.main(["set-limit"]) == 0
+
+    assert devices[0].limits == []
+    assert "Cancelled." in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("answer", ["abc", "-2", "361", ""])
+def test_set_limit_rejects_invalid_value(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    fake_fetch: None,
+    devices: list[FakeDevice],
+    answer: str,
+) -> None:
+    set_inputs(monkeypatch, ["1", answer])
+
+    assert cli.main(["set-limit"]) == 1
+
+    assert devices[0].limits == []
+    assert "Daily limit must be" in capsys.readouterr().err
 
 
 def test_login_saves_token(

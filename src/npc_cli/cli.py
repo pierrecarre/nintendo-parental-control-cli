@@ -9,15 +9,18 @@ from collections.abc import Sequence
 import aiohttp
 from pynintendoauth.exceptions import HttpException
 from pynintendoparental.device import Device
-from pynintendoparental.exceptions import (
-    ExtraPlayingTimeActiveError,
-    ExtraPlayingTimeRequestError,
-    NoDevicesFoundException,
-)
+from pynintendoparental.exceptions import DeviceError, NoDevicesFoundException
 
 from . import __version__
 from .config import ConfigError, config_path, load_session_token, save_session_token
-from .nintendo import complete_login, create_login_authenticator, fetch_devices
+from .nintendo import (
+    NintendoError,
+    complete_login,
+    create_login_authenticator,
+    fetch_devices,
+    get_parental_code,
+    set_daily_limit,
+)
 
 EXTRA_MINUTES = 30
 
@@ -29,7 +32,7 @@ class CliError(Exception):
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="npc",
-        description="List Nintendo Switch consoles and extend today's playtime.",
+        description="Manage Nintendo Switch parental controls.",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("--debug", action="store_true", help="Show full tracebacks on errors")
@@ -37,6 +40,8 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_parser("login", help="Sign in and save a session token")
     commands.add_parser("devices", help="List configured consoles")
     commands.add_parser("extend", help="Add 30 minutes to a console's playtime today")
+    commands.add_parser("code", help="Show the current parental control PIN")
+    commands.add_parser("set-limit", help="Set the daily playtime limit")
     return parser
 
 
@@ -101,6 +106,16 @@ def confirm(message: str) -> bool:
     return answer in {"y", "yes"}
 
 
+def parse_daily_limit(raw: str) -> int:
+    try:
+        minutes = int(raw.strip())
+    except ValueError as exc:
+        raise CliError("Daily limit must be a whole number of minutes.") from exc
+    if not -1 <= minutes <= 360:
+        raise CliError("Daily limit must be between 0 and 360 minutes, or -1 to remove it.")
+    return minutes
+
+
 async def run_login() -> int:
     async with aiohttp.ClientSession() as session:
         auth = create_login_authenticator(session)
@@ -144,6 +159,48 @@ async def run_extend() -> int:
     return 0
 
 
+async def run_code() -> int:
+    token = load_session_token()
+    async with aiohttp.ClientSession() as session:
+        devices = await fetch_devices(session, token)
+        print(format_devices(devices))
+        device = select_device(devices)
+        code = get_parental_code(device)
+
+    print(f"Parental code for {device.name} ({device.device_id}): {code}")
+    return 0
+
+
+async def run_set_limit() -> int:
+    token = load_session_token()
+    async with aiohttp.ClientSession() as session:
+        devices = await fetch_devices(session, token)
+        print(format_devices(devices))
+        device = select_device(devices)
+        raw_limit = input(
+            f"Daily limit for {device.name} in minutes (0-360, or -1 to remove): "
+        )
+        minutes = parse_daily_limit(raw_limit)
+        action = (
+            f"Remove the daily limit for {device.name}"
+            if minutes == -1
+            else f"Set the daily limit for {device.name} to {minutes} minutes"
+        )
+        if not confirm(f"{action} ({device.device_id})?"):
+            print("Cancelled.")
+            return 0
+
+        before = format_time(device.limit_time)
+        await set_daily_limit(device, minutes)
+
+    if minutes == -1:
+        print(f"Daily limit removed for {device.name}.")
+    else:
+        print(f"Daily limit set to {minutes} minutes for {device.name}.")
+    print(f"Daily limit: {before} -> {format_time(device.limit_time)}")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
@@ -153,14 +210,18 @@ def main(argv: Sequence[str] | None = None) -> int:
             return asyncio.run(run_devices())
         if args.command == "extend":
             return asyncio.run(run_extend())
+        if args.command == "code":
+            return asyncio.run(run_code())
+        if args.command == "set-limit":
+            return asyncio.run(run_set_limit())
     except KeyboardInterrupt:
         print("\nCancelled.", file=sys.stderr)
         return 130
     except (
         ConfigError,
+        NintendoError,
         CliError,
-        ExtraPlayingTimeActiveError,
-        ExtraPlayingTimeRequestError,
+        DeviceError,
         NoDevicesFoundException,
         HttpException,
     ) as exc:

@@ -9,6 +9,10 @@ TIMEZONE = "Europe/London"
 LANG = "en-GB"
 
 
+class NintendoError(Exception):
+    pass
+
+
 def create_login_authenticator(session: aiohttp.ClientSession) -> Authenticator:
     return Authenticator(client_session=session)
 
@@ -30,3 +34,17 @@ async def fetch_devices(session: aiohttp.ClientSession, token: str) -> list[Devi
     for device in devices:
         await device.update(monthly_summary=False)
     return devices
+
+
+def get_parental_code(device: Device) -> str:
+    code = device.parental_control_settings.get("unlockCode")
+    if code is None or isinstance(code, bool) or not isinstance(code, (str, int)):
+        raise NintendoError(f"No parental code found for {device.name} ({device.device_id}).")
+    value = str(code).strip()
+    if not value:
+        raise NintendoError(f"No parental code found for {device.name} ({device.device_id}).")
+    return value
+
+
+async def set_daily_limit(device: Device, minutes: int) -> None:
+    await device.update_max_daily_playtime(minutes)

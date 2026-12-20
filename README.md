@@ -1,6 +1,6 @@
 # Nintendo Parental Control CLI
 
-A small CLI built on [pynintendoparental](https://github.com/pantherale0/pynintendoparental) that lists configured Nintendo Switch consoles and adds 30 minutes to today's playtime.
+A small CLI built on [pynintendoparental](https://github.com/pantherale0/pynintendoparental) that lists configured Nintendo Switch consoles, shows the parental PIN, extends today's playtime, and changes daily play limits.
 
 ## Install
 
@@ -34,6 +34,22 @@ npc extend
 ```
 
 Select a numbered device and confirm. This calls `add_extra_time(30)`, adding 30 minutes to the current day only; it does not change the configured daily limit.
+
+## Show the parental PIN
+
+```sh
+npc code
+```
+
+Select a numbered device to print its current parental control PIN (`unlockCode`). The code is displayed only and is not stored in the CLI config.
+
+## Set the daily play limit
+
+```sh
+npc set-limit
+```
+
+Select a numbered device, enter a limit in minutes, and confirm. Valid values are `0`–`360`; enter `-1` to remove the limit. This calls `update_max_daily_playtime()`, so the change applies every day until changed again.
 
 ## Development
 
