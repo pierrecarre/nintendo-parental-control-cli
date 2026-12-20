@@ -1,0 +1,147 @@
+from __future__ import annotations
+
+from collections.abc import Iterator
+
+import pytest
+
+from npc_cli import cli
+
+
+class FakeDevice:
+    def __init__(self, device_id: str, name: str) -> None:
+        self.device_id = device_id
+        self.name = name
+        self.model = "Switch"
+        self.limit_time = 120
+        self.today_playing_time = 60
+        self.extra_playing_time = None
+        self.today_time_remaining = 60
+        self.added: list[int] = []
+
+    async def add_extra_time(self, minutes: int) -> None:
+        self.added.append(minutes)
+        self.extra_playing_time = minutes
+        self.today_time_remaining += minutes
+
+
+class FakeAuth:
+    login_url = "https://example.com/login"
+    session_token = "saved-token"
+
+    def __init__(self) -> None:
+        self.response_url = ""
+
+    async def async_complete_login(self, response_url: str) -> None:
+        self.response_url = response_url
+
+
+class DummySession:
+    async def __aenter__(self) -> DummySession:
+        return self
+
+    async def __aexit__(self, *_args: object) -> bool:
+        return False
+
+
+@pytest.fixture
+def devices() -> list[FakeDevice]:
+    return [
+        FakeDevice("device-1", "Living Room"),
+        FakeDevice("device-2", "Bedroom"),
+    ]
+
+
+@pytest.fixture(autouse=True)
+def no_http(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cli.aiohttp, "ClientSession", DummySession)
+
+
+@pytest.fixture
+def fake_fetch(monkeypatch: pytest.MonkeyPatch, devices: list[FakeDevice]) -> None:
+    async def fetch(_session: object, _token: str) -> list[FakeDevice]:
+        return devices
+
+    monkeypatch.setattr(cli, "fetch_devices", fetch)
+    monkeypatch.setattr(cli, "load_session_token", lambda: "token")
+
+
+def set_inputs(monkeypatch: pytest.MonkeyPatch, answers: list[str]) -> None:
+    values: Iterator[str] = iter(answers)
+    monkeypatch.setattr("builtins.input", lambda _prompt="": next(values))
+
+
+def test_devices_lists_configured_consoles(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    fake_fetch: None,
+) -> None:
+    assert cli.main(["devices"]) == 0
+    output = capsys.readouterr().out
+    assert "Living Room" in output
+    assert "Bedroom" in output
+    assert "device-1" in output
+    assert "120 min" in output
+
+
+def test_extend_adds_thirty_minutes(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    fake_fetch: None,
+    devices: list[FakeDevice],
+) -> None:
+    set_inputs(monkeypatch, ["2", "y"])
+
+    assert cli.main(["extend"]) == 0
+
+    assert devices[1].added == [30]
+    assert devices[0].added == []
+    output = capsys.readouterr().out
+    assert "Added 30 minutes to Bedroom." in output
+    assert "Extra time: unknown -> 30 min" in output
+    assert "Remaining today: 60 min -> 90 min" in output
+
+
+def test_extend_decline_does_not_mutate(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    fake_fetch: None,
+    devices: list[FakeDevice],
+) -> None:
+    set_inputs(monkeypatch, ["1", "n"])
+
+    assert cli.main(["extend"]) == 0
+
+    assert devices[0].added == []
+    assert "Cancelled." in capsys.readouterr().out
+
+
+def test_extend_rejects_invalid_selection(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    fake_fetch: None,
+    devices: list[FakeDevice],
+) -> None:
+    set_inputs(monkeypatch, ["9"])
+
+    assert cli.main(["extend"]) == 1
+
+    assert devices[0].added == []
+    assert "between 1 and 2" in capsys.readouterr().err
+
+
+def test_login_saves_token(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    auth = FakeAuth()
+    saved: list[str] = []
+    monkeypatch.setattr(cli, "create_login_authenticator", lambda _session: auth)
+    monkeypatch.setattr(cli.getpass, "getpass", lambda _prompt: "https://example.com/select?code=1")
+    monkeypatch.setattr(cli, "save_session_token", saved.append)
+
+    assert cli.main(["login"]) == 0
+
+    output = capsys.readouterr().out
+    assert auth.login_url in output
+    assert auth.response_url == "https://example.com/select?code=1"
+    assert saved == ["saved-token"]

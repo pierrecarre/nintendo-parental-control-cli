@@ -1,0 +1,45 @@
+# Nintendo Parental Control CLI
+
+A small CLI built on [pynintendoparental](https://github.com/pantherale0/pynintendoparental) that lists configured Nintendo Switch consoles and adds 30 minutes to today's playtime.
+
+## Install
+
+```sh
+python -m venv .venv
+source .venv/bin/activate
+pip install -e .
+```
+
+## Sign in
+
+```sh
+npc login
+```
+
+Open the printed URL, sign in with your Nintendo account, then paste the URL from the "Select this person" page. The resulting session token is saved with owner-only permissions in:
+
+- `$XDG_CONFIG_HOME/npc-cli/config.json`, or
+- `~/.config/npc-cli/config.json`
+
+## List devices
+
+```sh
+npc devices
+```
+
+## Extend today's playtime
+
+```sh
+npc extend
+```
+
+Select a numbered device and confirm. This calls `add_extra_time(30)`, adding 30 minutes to the current day only; it does not change the configured daily limit.
+
+## Development
+
+```sh
+pip install -e '.[dev]'
+pytest
+ruff check .
+mypy src
+```
