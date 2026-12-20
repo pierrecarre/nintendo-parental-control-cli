@@ -35,6 +35,14 @@ npc extend
 
 Select a numbered device and confirm. This calls `add_extra_time(30)`, adding 30 minutes to the current day only; it does not change the configured daily limit.
 
+## Cancel today's extra playtime
+
+```sh
+npc cancel-extra
+```
+
+Select a numbered device and confirm to call `cancel_extra_time()`. If no extra playtime is active, the command exits without changing anything.
+
 ## Show the parental PIN
 
 ```sh

@@ -19,6 +19,7 @@ from .nintendo import (
     create_login_authenticator,
     fetch_devices,
     get_parental_code,
+    reset_extra_time,
     set_daily_limit,
 )
 
@@ -42,6 +43,7 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_parser("extend", help="Add 30 minutes to a console's playtime today")
     commands.add_parser("code", help="Show the current parental control PIN")
     commands.add_parser("set-limit", help="Set the daily playtime limit")
+    commands.add_parser("cancel-extra", help="Cancel today's extra playtime")
     return parser
 
 
@@ -201,6 +203,32 @@ async def run_set_limit() -> int:
     return 0
 
 
+async def run_cancel_extra() -> int:
+    token = load_session_token()
+    async with aiohttp.ClientSession() as session:
+        devices = await fetch_devices(session, token)
+        print(format_devices(devices))
+        device = select_device(devices)
+        if device.extra_playing_time is None:
+            print(f"No extra playtime is active for {device.name} ({device.device_id}).")
+            return 0
+
+        before_extra = format_time(device.extra_playing_time)
+        before_remaining = format_time(device.today_time_remaining)
+        if not confirm(
+            f"Cancel today's extra playtime for {device.name} ({device.device_id})?"
+        ):
+            print("Cancelled.")
+            return 0
+
+        await reset_extra_time(device)
+
+    print(f"Extra playtime cancelled for {device.name}.")
+    print(f"Extra time: {before_extra} -> {format_time(device.extra_playing_time)}")
+    print(f"Remaining today: {before_remaining} -> {format_time(device.today_time_remaining)}")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
@@ -214,6 +242,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return asyncio.run(run_code())
         if args.command == "set-limit":
             return asyncio.run(run_set_limit())
+        if args.command == "cancel-extra":
+            return asyncio.run(run_cancel_extra())
     except KeyboardInterrupt:
         print("\nCancelled.", file=sys.stderr)
         return 130

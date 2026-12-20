@@ -48,3 +48,7 @@ def get_parental_code(device: Device) -> str:
 
 async def set_daily_limit(device: Device, minutes: int) -> None:
     await device.update_max_daily_playtime(minutes)
+
+
+async def reset_extra_time(device: Device) -> None:
+    await device.cancel_extra_time()

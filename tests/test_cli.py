@@ -18,6 +18,7 @@ class FakeDevice:
         self.today_time_remaining = 60
         self.added: list[int] = []
         self.limits: list[int] = []
+        self.cancelled: list[bool] = []
         self.parental_control_settings = {"unlockCode": "1234"}
 
     async def add_extra_time(self, minutes: int) -> None:
@@ -28,6 +29,11 @@ class FakeDevice:
     async def update_max_daily_playtime(self, minutes: int) -> None:
         self.limits.append(minutes)
         self.limit_time = -1 if minutes == -1 else minutes
+
+    async def cancel_extra_time(self) -> None:
+        self.cancelled.append(True)
+        self.extra_playing_time = None
+        self.today_time_remaining = 60
 
 
 class FakeAuth:
@@ -222,6 +228,56 @@ def test_set_limit_rejects_invalid_value(
 
     assert devices[0].limits == []
     assert "Daily limit must be" in capsys.readouterr().err
+
+
+def test_cancel_extra_cancels_active_time(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    fake_fetch: None,
+    devices: list[FakeDevice],
+) -> None:
+    devices[0].extra_playing_time = 30
+    devices[0].today_time_remaining = 90
+    set_inputs(monkeypatch, ["1", "y"])
+
+    assert cli.main(["cancel-extra"]) == 0
+
+    assert devices[0].cancelled == [True]
+    assert devices[0].extra_playing_time is None
+    output = capsys.readouterr().out
+    assert "Extra playtime cancelled for Living Room." in output
+    assert "Extra time: 30 min -> unknown" in output
+    assert "Remaining today: 90 min -> 60 min" in output
+
+
+def test_cancel_extra_skips_when_no_time_active(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    fake_fetch: None,
+    devices: list[FakeDevice],
+) -> None:
+    set_inputs(monkeypatch, ["1"])
+
+    assert cli.main(["cancel-extra"]) == 0
+
+    assert devices[0].cancelled == []
+    assert "No extra playtime is active for Living Room" in capsys.readouterr().out
+
+
+def test_cancel_extra_decline_does_not_mutate(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    fake_fetch: None,
+    devices: list[FakeDevice],
+) -> None:
+    devices[0].extra_playing_time = 30
+    devices[0].today_time_remaining = 90
+    set_inputs(monkeypatch, ["1", "n"])
+
+    assert cli.main(["cancel-extra"]) == 0
+
+    assert devices[0].cancelled == []
+    assert "Cancelled." in capsys.readouterr().out
 
 
 def test_login_saves_token(
