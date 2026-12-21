@@ -82,6 +82,57 @@ def test_tui_extend_uses_confirmation(monkeypatch: pytest.MonkeyPatch) -> None:
     asyncio.run(scenario())
 
 
+def test_tui_cycles_extra_duration(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = make_app(monkeypatch, [FakeDevice("device-1", "Living Room")])
+
+    async def scenario() -> None:
+        async with app.run_test() as pilot:
+            await pilot.pause()
+
+            def status() -> str:
+                return str(app.query_one("#status", Static).content)
+
+            def extend_label() -> str:
+                return app.screen.active_bindings["e"].binding.description
+
+            assert app.extra_minutes == 30
+            assert extend_label() == "Extend +30 minutes"
+            await pilot.press("d")
+            await pilot.pause()
+            assert "1 hour" in status()
+            assert extend_label() == "Extend +1 hour"
+            await pilot.press("d")
+            await pilot.pause()
+            assert "15 minutes" in status()
+            assert extend_label() == "Extend +15 minutes"
+            await pilot.press("d")
+            await pilot.pause()
+            assert "30 minutes" in status()
+            assert extend_label() == "Extend +30 minutes"
+
+    asyncio.run(scenario())
+
+
+def test_tui_extend_uses_cycled_duration(monkeypatch: pytest.MonkeyPatch) -> None:
+    devices = [FakeDevice("device-1", "Living Room")]
+    app = make_app(monkeypatch, devices)
+
+    async def scenario() -> None:
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("d")
+            await pilot.pause()
+            assert app.screen.active_bindings["e"].binding.description == "Extend +1 hour"
+            await pilot.press("e")
+            await pilot.pause()
+            assert isinstance(app.screen, tui.ConfirmScreen)
+            await pilot.press("y")
+            await pilot.pause()
+            assert devices[0].added == [60]
+
+    asyncio.run(scenario())
+
+
 def test_tui_cancel_extra_skips_when_inactive(monkeypatch: pytest.MonkeyPatch) -> None:
     devices = [FakeDevice("device-1", "Living Room")]
     app = make_app(monkeypatch, devices)

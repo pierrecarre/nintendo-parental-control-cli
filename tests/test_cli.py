@@ -5,6 +5,7 @@ from collections.abc import Iterator
 import pytest
 
 from npc_cli import cli
+from npc_cli.formatting import format_extra_duration, next_extra_duration
 
 
 class FakeDevice:
@@ -111,6 +112,59 @@ def test_extend_adds_thirty_minutes(
     assert "Added 30 minutes to Bedroom." in output
     assert "Extra time: unknown -> 30 min" in output
     assert "Remaining today: 60 min -> 90 min" in output
+
+
+@pytest.mark.parametrize(
+    ("minutes", "expected_output"),
+    [
+        (15, "Added 15 minutes to Bedroom."),
+        (60, "Added 1 hour to Bedroom."),
+    ],
+)
+def test_extend_accepts_duration_flag(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    fake_fetch: None,
+    devices: list[FakeDevice],
+    minutes: int,
+    expected_output: str,
+) -> None:
+    set_inputs(monkeypatch, ["2", "y"])
+
+    assert cli.main(["extend", "--minutes", str(minutes)]) == 0
+
+    assert devices[1].added == [minutes]
+    assert expected_output in capsys.readouterr().out
+
+
+def test_extend_rejects_unknown_duration(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["extend", "--minutes", "45"])
+
+    assert exc.value.code == 2
+    assert "invalid choice" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("current", "expected"),
+    [
+        (15, 30),
+        (30, 60),
+        (60, 15),
+        (45, 30),
+    ],
+)
+def test_next_extra_duration_cycles(current: int, expected: int) -> None:
+    assert next_extra_duration(current) == expected
+
+
+def test_format_extra_duration_uses_human_label() -> None:
+    assert format_extra_duration(15) == "15 minutes"
+    assert format_extra_duration(30) == "30 minutes"
+    assert format_extra_duration(60) == "1 hour"
 
 
 def test_extend_decline_does_not_mutate(

@@ -14,8 +14,11 @@ from pynintendoparental.exceptions import DeviceError, NoDevicesFoundException
 from . import __version__
 from .config import ConfigError, config_path, load_session_token, save_session_token
 from .formatting import (
+    DEFAULT_EXTRA_MINUTES,
+    EXTRA_DURATIONS,
     InputError,
     format_devices,
+    format_extra_duration,
     format_time,
     parse_daily_limit,
 )
@@ -28,8 +31,6 @@ from .nintendo import (
     reset_extra_time,
     set_daily_limit,
 )
-
-EXTRA_MINUTES = 30
 
 
 class CliError(Exception):
@@ -46,7 +47,14 @@ def build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("login", help="Sign in and save a session token")
     commands.add_parser("devices", help="List configured consoles")
-    commands.add_parser("extend", help="Add 30 minutes to a console's playtime today")
+    extend = commands.add_parser("extend", help="Add extra playtime to a console today")
+    extend.add_argument(
+        "--minutes",
+        type=int,
+        choices=EXTRA_DURATIONS,
+        default=DEFAULT_EXTRA_MINUTES,
+        help="Minutes to add: 15, 30, or 60 (default: 30)",
+    )
     commands.add_parser("code", help="Show the current parental control PIN")
     commands.add_parser("set-limit", help="Set the daily playtime limit")
     commands.add_parser("cancel-extra", help="Cancel today's extra playtime")
@@ -94,21 +102,22 @@ async def run_devices() -> int:
     return 0
 
 
-async def run_extend() -> int:
+async def run_extend(minutes: int = DEFAULT_EXTRA_MINUTES) -> int:
     token = load_session_token()
     async with aiohttp.ClientSession() as session:
         devices = await fetch_devices(session, token)
         print(format_devices(devices))
         device = select_device(devices)
-        if not confirm(f"Add {EXTRA_MINUTES} minutes to {device.name} ({device.device_id})?"):
+        duration = format_extra_duration(minutes)
+        if not confirm(f"Add {duration} to {device.name} ({device.device_id})?"):
             print("Cancelled.")
             return 0
 
         before_extra = format_time(device.extra_playing_time)
         before_remaining = format_time(device.today_time_remaining)
-        await device.add_extra_time(EXTRA_MINUTES)
+        await device.add_extra_time(minutes)
 
-    print(f"Added {EXTRA_MINUTES} minutes to {device.name}.")
+    print(f"Added {duration} to {device.name}.")
     print(f"Extra time: {before_extra} -> {format_time(device.extra_playing_time)}")
     print(f"Remaining today: {before_remaining} -> {format_time(device.today_time_remaining)}")
     return 0
@@ -190,7 +199,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "devices":
             return asyncio.run(run_devices())
         if args.command == "extend":
-            return asyncio.run(run_extend())
+            return asyncio.run(run_extend(args.minutes))
         if args.command == "code":
             return asyncio.run(run_code())
         if args.command == "set-limit":

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import datetime
 
 import aiohttp
@@ -14,7 +15,15 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, DataTable, Footer, Header, Input, Static
 
 from .config import load_session_token
-from .formatting import DEVICE_HEADERS, InputError, device_row, parse_daily_limit
+from .formatting import (
+    DEFAULT_EXTRA_MINUTES,
+    DEVICE_HEADERS,
+    InputError,
+    device_row,
+    format_extra_duration,
+    next_extra_duration,
+    parse_daily_limit,
+)
 from .nintendo import (
     fetch_devices,
     get_parental_code,
@@ -22,7 +31,6 @@ from .nintendo import (
     set_daily_limit,
 )
 
-EXTRA_MINUTES = 30
 REFRESH_SECONDS = 60
 
 DeviceOperation = Callable[[Device], Awaitable[None]]
@@ -118,8 +126,8 @@ class MessageScreen(ModalScreen[None]):
         self.dismiss(None)
 
 
-async def extend_extra_time(device: Device) -> None:
-    await device.add_extra_time(EXTRA_MINUTES)
+async def extend_extra_time(device: Device, minutes: int) -> None:
+    await device.add_extra_time(minutes)
 
 
 class NpcApp(App[None]):
@@ -172,7 +180,8 @@ class NpcApp(App[None]):
     """
 
     BINDINGS = [
-        Binding("e", "extend", "Extend +30"),
+        Binding("d", "cycle_extra_duration", "Duration"),
+        Binding("e", "extend", f"Extend +{format_extra_duration(DEFAULT_EXTRA_MINUTES)}"),
         Binding("x", "cancel_extra", "Cancel extra"),
         Binding("l", "set_limit", "Set limit"),
         Binding("p", "show_code", "Show PIN"),
@@ -186,13 +195,17 @@ class NpcApp(App[None]):
         self.session = session
         self.owns_session = session is None
         self.devices: list[Device] = []
+        self.extra_minutes = DEFAULT_EXTRA_MINUTES
         self.lock = asyncio.Lock()
 
     def compose(self) -> ComposeResult:
         yield Header()
         with Vertical(id="main"):
             yield DataTable(id="devices")
-            yield Static("Starting...", id="status")
+            yield Static(
+                f"Extra duration: {format_extra_duration(self.extra_minutes)}",
+                id="status",
+            )
         yield Footer()
 
     def on_mount(self) -> None:
@@ -217,6 +230,14 @@ class NpcApp(App[None]):
     def set_status(self, message: str) -> None:
         self.query_one("#status", Static).update(message)
 
+    def update_extend_binding(self) -> None:
+        description = f"Extend +{format_extra_duration(self.extra_minutes)}"
+        bindings = self._bindings.key_to_bindings.get("e", [])
+        self._bindings.key_to_bindings["e"] = [
+            replace(binding, description=description, show=True) for binding in bindings
+        ]
+        self.refresh_bindings()
+
     def request_refresh(self) -> None:
         self.run_worker(
             self.refresh_devices(),
@@ -228,6 +249,11 @@ class NpcApp(App[None]):
 
     def action_refresh(self) -> None:
         self.request_refresh()
+
+    def action_cycle_extra_duration(self) -> None:
+        self.extra_minutes = next_extra_duration(self.extra_minutes)
+        self.set_status(f"Extra duration: {format_extra_duration(self.extra_minutes)}")
+        self.update_extend_binding()
 
     async def refresh_devices(self) -> None:
         if self.session is None:
@@ -283,17 +309,23 @@ class NpcApp(App[None]):
         if device is None:
             self.set_status("Select a device first.")
             return
+        minutes = self.extra_minutes
+        duration = format_extra_duration(minutes)
         confirmed = await self.push_screen_wait(
-            ConfirmScreen(f"Add {EXTRA_MINUTES} minutes to {device.name}?")
+            ConfirmScreen(f"Add {duration} to {device.name}?")
         )
         if not confirmed:
             self.set_status("Cancelled.")
             return
+
+        async def operation(target: Device) -> None:
+            await extend_extra_time(target, minutes)
+
         await self.run_operation(
             device,
-            extend_extra_time,
-            busy_message=f"Adding {EXTRA_MINUTES} minutes to {device.name}...",
-            success_message=f"Extra playtime updated for {device.name}.",
+            operation,
+            busy_message=f"Adding {duration} to {device.name}...",
+            success_message=f"Added {duration} to {device.name}.",
         )
 
     @work(group="npc-actions", exclusive=True, exit_on_error=False)

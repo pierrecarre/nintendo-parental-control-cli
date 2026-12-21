@@ -5,6 +5,8 @@ from collections.abc import Sequence
 from pynintendoparental.device import Device
 
 DEVICE_HEADERS = ("#", "Name", "Device ID", "Model", "Limit", "Today", "Extra", "Remaining")
+EXTRA_DURATIONS = (15, 30, 60)
+DEFAULT_EXTRA_MINUTES = 30
 
 
 class InputError(Exception):
@@ -30,6 +32,20 @@ def device_row(device: Device) -> tuple[str, ...]:
         format_time(device.extra_playing_time),
         format_time(device.today_time_remaining),
     )
+
+
+def format_extra_duration(minutes: int) -> str:
+    if minutes == 60:
+        return "1 hour"
+    return f"{minutes} minutes"
+
+
+def next_extra_duration(minutes: int) -> int:
+    try:
+        index = EXTRA_DURATIONS.index(minutes)
+    except ValueError:
+        return DEFAULT_EXTRA_MINUTES
+    return EXTRA_DURATIONS[(index + 1) % len(EXTRA_DURATIONS)]
 
 
 def format_devices(devices: Sequence[Device]) -> str:

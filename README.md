@@ -31,9 +31,11 @@ npc devices
 
 ```sh
 npc extend
+npc extend --minutes 15
+npc extend --minutes 60
 ```
 
-Select a numbered device and confirm. This calls `add_extra_time(30)`, adding 30 minutes to the current day only; it does not change the configured daily limit.
+Select a numbered device and confirm. The duration can be `15`, `30` (default), or `60` minutes. This calls `add_extra_time()`, adding time to the current day only; it does not change the configured daily limit.
 
 ## Cancel today's extra playtime
 
@@ -67,12 +69,15 @@ npc tui
 
 The dashboard lists all devices and refreshes automatically every 60 seconds. Select a device row, then use these keys:
 
-- `e`: add 30 minutes to today's playtime
+- `d`: cycle the extra time duration: 15 minutes → 30 minutes → 1 hour
+- `e`: add the selected duration to today's playtime
 - `x`: cancel today's extra playtime
 - `l`: set the daily play limit (`0`–`360`, or `-1` to remove it)
 - `p`: show the parental PIN
 - `r`: refresh now
 - `q`: quit
+
+The footer shows the selected duration next to `e`, for example `Extend +30 minutes`.
 
 Confirmations and input use modal dialogs; actions are serialized with refreshes through a shared lock.
 
@@ -84,3 +89,7 @@ pytest
 ruff check .
 mypy src
 ```
+
+## Built with OpenCode and Big Pickle
+
+This project was designed and implemented with [OpenCode](https://opencode.ai) using the Big Pickle model.
